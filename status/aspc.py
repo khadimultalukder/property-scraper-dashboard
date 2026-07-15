@@ -1,17 +1,16 @@
 """
-ASPC Status Checker — API-based (api.aspc.co.uk), async with capped concurrency.
+ASPC Status Checker — API-based (api.aspc.co.uk)
 
-Used by app.py (web UI):   asyncio.run(status.aspc.run_aspc(bedrooms, log, should_stop))
+Used by app.py (web UI):   status.aspc.run_aspc(bedrooms, log)
 Or run standalone:         python -m status.aspc
 """
 
-import asyncio
 import os
 import re
 import time
 
-import aiohttp
 import gspread
+import requests
 from gspread.utils import rowcol_to_a1
 from oauth2client.service_account import ServiceAccountCredentials
 
@@ -41,9 +40,6 @@ HEADERS = {
     "sec-ch-ua": '"Google Chrome";v="141", "Not?A_Brand";v="8", "Chromium";v="141"',
     "sec-ch-ua-mobile": "?0",
 }
-
-MAX_CONCURRENCY = 3
-REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=15)
 
 # ==============================
 # GOOGLE SHEET HELPERS
@@ -85,14 +81,14 @@ def extract_id_from_url(url):
     return url.rstrip("/").split("/")[-1]
 
 
-async def get_final_property_id(session, link):
+def get_final_property_id(link):
     """Open the property page link and follow redirects.
     ASPC redirects old IDs to the new listing URL — capture the final ID."""
     try:
-        async with session.get(link, headers=HEADERS, timeout=REQUEST_TIMEOUT, allow_redirects=True) as r:
-            m = re.search(r"/search/property/(\d+)", str(r.url))
-            if m:
-                return m.group(1)
+        r = requests.get(link, headers=HEADERS, timeout=15, allow_redirects=True)
+        m = re.search(r"/search/property/(\d+)", r.url)
+        if m:
+            return m.group(1)
     except Exception:
         pass
     return None
@@ -109,61 +105,9 @@ def clear_tracking_column(sheet, tracking_col_index, log):
 
 
 # ==============================
-# CORE (async fetch, capped at MAX_CONCURRENCY concurrent requests)
+# CORE
 # ==============================
-async def fetch_property(session, idx, total, row_index, link, old_status, log):
-    """Fetch one property's status from the ASPC API. Returns (row_index, result_dict)."""
-    prop_id = extract_id_from_url(link)
-    api_url = f"https://api.aspc.co.uk/Property/GetProperty/{prop_id}"
-    log(f"[{idx}/{total}] Fetching ID {prop_id}...")
-
-    result = {"price": None, "status_val": None, "has_data": False, "ok": False, "old_status": old_status}
-
-    try:
-        async with session.get(api_url, headers=HEADERS, timeout=REQUEST_TIMEOUT) as response:
-            if response.status == 200:
-                data = await response.json(content_type=None)
-
-                # 🔁 Null data? The ID may have changed (old link redirects
-                # to a new listing). Capture the final ID and retry once.
-                if not data:
-                    final_id = await get_final_property_id(session, link)
-                    if final_id and final_id != prop_id:
-                        log(f"🔁 [Row-{row_index}] ID changed: {prop_id} → {final_id} — retrying with new ID")
-                        prop_id = final_id
-                        retry_url = f"https://api.aspc.co.uk/Property/GetProperty/{final_id}"
-                        async with session.get(retry_url, headers=HEADERS, timeout=REQUEST_TIMEOUT) as retry_resp:
-                            if retry_resp.status == 200:
-                                data = await retry_resp.json(content_type=None)
-
-                if not data:
-                    # API returned null/empty — don't overwrite existing status
-                    result["ok"] = True
-                    log(f"⚠️ [Row-{row_index}] No data returned for ID {prop_id}")
-                else:
-                    sold_date   = data.get("FormattedClosedDate")
-                    price       = data.get("Price")
-                    under_offer = data.get("UnderOffer")
-
-                    if sold_date:
-                        status_val = sold_date
-                    elif under_offer is True:
-                        status_val = "Under offer"
-                    else:
-                        status_val = ""
-
-                    result.update(price=price, status_val=status_val, has_data=True, ok=True)
-                    log(f"✅ [Row-{row_index}] Price: {price} | Status: {status_val}")
-            else:
-                log(f"❌ HTTP {response.status} for ID {prop_id}")
-
-    except Exception as e:
-        log(f"⚠️ Error ID {prop_id}: {e}")
-
-    return row_index, result
-
-
-async def process_sheet(workbook, sheet_name, log, should_stop=None):
+def process_sheet(workbook, sheet_name, log, should_stop=None):
     sheet = workbook.worksheet(sheet_name)
     log(f"📘 Processing sheet: {sheet_name}")
 
@@ -178,59 +122,84 @@ async def process_sheet(workbook, sheet_name, log, should_stop=None):
     total = len(links)
     log(f"🔗 Total Property_link found: {total}")
 
-    sem = asyncio.Semaphore(MAX_CONCURRENCY)
-
-    async def bound_fetch(session, idx, row_index, link, old_status):
-        async with sem:
-            return await fetch_property(session, idx, total, row_index, link, old_status, log)
-
     batch_updates = []
 
-    async with aiohttp.ClientSession() as session:
-        tasks = []
-        for n, (row_index, link, row) in enumerate(links, start=1):
-            old_status = row[status_col_index - 1].strip() if len(row) >= status_col_index else ""
-            tasks.append(bound_fetch(session, n, row_index, link, old_status))
+    for n, (idx, link, row) in enumerate(links, start=1):
+        if should_stop and should_stop():
+            log(f"🛑 Stopped by user — halting {sheet_name}")
+            break
+        prop_id = extract_id_from_url(link)
+        api_url = f"https://api.aspc.co.uk/Property/GetProperty/{prop_id}"
+        log(f"[{n}/{total}] Fetching ID {prop_id}...")
 
-        # Process in chunks so should_stop is honoured and Sheets writes are batched.
-        for chunk_start in range(0, len(tasks), 100):
-            if should_stop and should_stop():
-                log(f"🛑 Stopped by user — halting {sheet_name}")
-                break
+        old_status = row[status_col_index - 1].strip() if len(row) >= status_col_index else ""
 
-            chunk = tasks[chunk_start: chunk_start + 100]
-            results = await asyncio.gather(*chunk)
+        price_cell  = rowcol_to_a1(idx, price_col_index)
+        status_cell = rowcol_to_a1(idx, status_col_index)
+        track_cell  = rowcol_to_a1(idx, tracking_col_index)
 
-            for row_index, result in results:
-                price_cell  = rowcol_to_a1(row_index, price_col_index)
-                status_cell = rowcol_to_a1(row_index, status_col_index)
-                track_cell  = rowcol_to_a1(row_index, tracking_col_index)
+        try:
+            response = requests.get(api_url, headers=HEADERS, timeout=15)
 
-                if not result["ok"]:
-                    batch_updates.append({"range": track_cell, "values": [["0"]]})
-                    continue
+            if response.status_code == 200:
+                data = response.json()
 
-                if not result["has_data"]:
-                    # API returned null/empty — don't overwrite an existing status
-                    if not result["old_status"]:
+                # 🔁 Null data? The ID may have changed (old link redirects
+                # to a new listing). Capture the final ID and retry once.
+                if not data:
+                    final_id = get_final_property_id(link)
+                    if final_id and final_id != prop_id:
+                        log(f"🔁 [Row-{idx}] ID changed: {prop_id} → {final_id} — retrying with new ID")
+                        prop_id = final_id
+                        retry_url = f"https://api.aspc.co.uk/Property/GetProperty/{final_id}"
+                        retry_resp = requests.get(retry_url, headers=HEADERS, timeout=15)
+                        if retry_resp.status_code == 200:
+                            data = retry_resp.json()
+
+                if not data:
+                    # API returned null/empty — don't overwrite existing status
+                    if not old_status:
                         batch_updates.append({"range": status_cell, "values": [["Not available."]]})
                     batch_updates.append({"range": track_cell, "values": [["1"]]})
-                    continue
+                    log(f"⚠️ [Row-{idx}] No data returned for ID {prop_id}")
+                else:
+                    sold_date   = data.get("FormattedClosedDate")
+                    price       = data.get("Price")
+                    under_offer = data.get("UnderOffer")
 
-                price = result["price"]
-                batch_updates.append({"range": price_cell, "values": [[price if price else ""]]})
-                batch_updates.append({"range": status_cell, "values": [[result["status_val"]]]})
-                batch_updates.append({"range": track_cell, "values": [["1"]]})
+                    batch_updates.append({"range": price_cell, "values": [[price if price else ""]]})
 
-            if batch_updates:
-                sheet.batch_update(batch_updates)
-                batch_updates.clear()
-                time.sleep(3)
+                    if sold_date:
+                        status_val = sold_date
+                    elif under_offer is True:
+                        status_val = "Under offer"
+                    else:
+                        status_val = ""
+                    batch_updates.append({"range": status_cell, "values": [[status_val]]})
+
+                    batch_updates.append({"range": track_cell, "values": [["1"]]})
+                    log(f"✅ [Row-{idx}] Price: {price} | Status: {status_val}")
+            else:
+                batch_updates.append({"range": track_cell, "values": [["0"]]})
+                log(f"❌ HTTP {response.status_code} for ID {prop_id}")
+
+        except Exception as e:
+            batch_updates.append({"range": track_cell, "values": [["0"]]})
+            log(f"⚠️ Error ID {prop_id}: {e}")
+
+        # Flush in batches to respect Sheets API quota
+        if len(batch_updates) >= 100:
+            sheet.batch_update(batch_updates)
+            batch_updates.clear()
+            time.sleep(3)
+
+    if batch_updates:
+        sheet.batch_update(batch_updates)
 
     log(f"✅ Finished sheet: {sheet_name}")
 
 
-async def run_aspc(bedrooms, log=print, should_stop=None):
+def run_aspc(bedrooms, log=print, should_stop=None):
     """Entry point used by app.py. `bedrooms` is a list like ['1','2']."""
     workbook = connect_workbook()
 
@@ -239,7 +208,7 @@ async def run_aspc(bedrooms, log=print, should_stop=None):
             break
         sheet_name = f"bed_{bed}"
         try:
-            await process_sheet(workbook, sheet_name, log, should_stop)
+            process_sheet(workbook, sheet_name, log, should_stop)
         except gspread.exceptions.WorksheetNotFound:
             log(f"❌ Worksheet not found: {sheet_name}")
         except Exception as e:
@@ -261,4 +230,4 @@ if __name__ == "__main__":
         print("❌ Invalid input — using default [1].")
         bedrooms = ["1"]
     print(f"📊 Selected sheets: {', '.join(f'bed_{b}' for b in bedrooms)}")
-    asyncio.run(run_aspc(bedrooms))
+    run_aspc(bedrooms)
