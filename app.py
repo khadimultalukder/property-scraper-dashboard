@@ -195,7 +195,7 @@ def run():
 
     def target(log, should_stop):
         if sheet_type == "aspc":
-            aspc.run_aspc(bedrooms, log, should_stop=should_stop)
+            asyncio.run(aspc.run_aspc(bedrooms, log, should_stop=should_stop))
         else:
             asyncio.run(rent_sale.run_scraper(sheet_type, bedrooms, log, should_stop=should_stop))
 
