@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Property Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #f0f2f5;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+      width: 100%;
+      max-width: 600px;
+      overflow: hidden;
+    }
+
+    .header {
+      background: #c82525;
+      color: #fff;
+      padding: 24px 28px;
+    }
+
+    .header h1 { font-size: 20px; font-weight: 600; }
+    .header p  { font-size: 13px; opacity: 0.85; margin-top: 4px; }
+
+    .body { padding: 28px; }
+
+    .field { margin-bottom: 20px; }
+    .field label {
+      display: block;
+      font-size: 13px;
+      font-weight: 600;
+      color: #444;
+      margin-bottom: 8px;
+    }
+
+    select {
+      width: 100%;
+      padding: 10px 14px;
+      border: 2px solid #ddd;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #444;
+      outline: none;
+      background: #fff;
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+
+    select:focus { border-color: #c82525; }
+
+    .toggle-group {
+      display: flex;
+      gap: 10px;
+    }
+
+    .toggle-group input[type="radio"] { display: none; }
+
+    .toggle-group label {
+      flex: 1;
+      text-align: center;
+      padding: 10px;
+      border: 2px solid #ddd;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 600;
+      color: #666;
+      transition: all 0.2s;
+    }
+
+    .toggle-group input[type="radio"]:checked + label {
+      border-color: #c82525;
+      background: #fff5f5;
+      color: #c82525;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 14px;
+      border: 2px solid #ddd;
+      border-radius: 8px;
+      font-size: 14px;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    input[type="text"]:focus { border-color: #c82525; }
+
+    .hint { font-size: 12px; color: #999; margin-top: 5px; }
+
+    button {
+      width: 100%;
+      padding: 13px;
+      background: #c82525;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    button:hover:not(:disabled) { background: #a81e1e; }
+    button:disabled { background: #ccc; cursor: not-allowed; }
+
+    .btn-row { display: flex; gap: 10px; }
+
+    .stop-btn { background: #444; }
+    .stop-btn:hover:not(:disabled) { background: #222; }
+
+    .log-box {
+      display: none;
+      margin-top: 24px;
+      background: #1a1a1a;
+      border-radius: 8px;
+      padding: 16px;
+      max-height: 320px;
+      overflow-y: auto;
+      font-family: 'Courier New', monospace;
+      font-size: 13px;
+    }
+
+    .log-box p {
+      color: #ccc;
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+
+    .log-box p.success { color: #4caf50; }
+    .log-box p.error   { color: #f44336; }
+    .log-box p.warn    { color: #ff9800; }
+    .log-box p.done    { color: #2196f3; font-weight: bold; }
+
+    .sheet-link {
+      margin-top: 10px;
+      font-size: 13px;
+      background: #f6f8fa;
+      border: 1px solid #e1e4e8;
+      border-radius: 8px;
+      padding: 8px 12px;
+      word-break: break-all;
+    }
+
+    .sheet-link a {
+      color: #1a73e8;
+      text-decoration: none;
+      font-weight: 600;
+    }
+
+    .sheet-link a:hover { text-decoration: underline; }
+
+    .last-run {
+      margin-top: 6px;
+      font-size: 12px;
+      color: #888;
+      padding-left: 2px;
+    }
+
+    .status-bar {
+      display: none;
+      margin-top: 12px;
+      font-size: 13px;
+      color: #888;
+      text-align: center;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 30px 16px;
+      background: #f6f8fa;
+      border: 1px dashed #ddd;
+      border-radius: 8px;
+      color: #888;
+      font-size: 13px;
+    }
+
+    .empty-state .big { font-size: 28px; margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+
+<div class="card">
+  <div class="header">
+    <h1 id="pageTitle">🏡 Property Status Checker</h1>
+    <p id="pageSubtitle">Select sheet type and bedrooms, then click Run</p>
+  </div>
+
+  <div class="body">
+    <div class="field">
+      <label for="modeSelect">Mode</label>
+      <select id="modeSelect">
+        <option value="status" selected>✅ Status Check</option>
+        <option value="scraper">🕷️ Scraper</option>
+      </select>
+    </div>
+
+    <!-- ============== STATUS CHECK PANEL ============== -->
+    <div id="statusPanel">
+      <div class="field">
+        <label>Sheet Type</label>
+        <div class="toggle-group">
+          <input type="radio" name="type" id="rent" value="rent" checked />
+          <label for="rent">🏠 Rent</label>
+          <input type="radio" name="type" id="sale" value="sale" />
+          <label for="sale">🔑 Sale</label>
+          <input type="radio" name="type" id="aspc" value="aspc" />
+          <label for="aspc">🏴 ASPC</label>
+        </div>
+        <div class="sheet-link" id="sheetLink"></div>
+        <div class="last-run" id="lastRun"></div>
+      </div>
+
+      <div class="field">
+        <label for="beds">Bedrooms</label>
+        <input type="text" id="beds" placeholder="e.g. 1,2,3" />
+        <div class="hint">Comma-separated numbers (e.g. 1 or 1,2,3)</div>
+      </div>
+    </div>
+
+    <!-- ============== SCRAPER PANEL ============== -->
+    <div id="scraperPanel" style="display:none;">
+      {% if scraper_options and scraper_options|length > 0 %}
+        <div class="field">
+          <label for="scraperSelect">Scraper</label>
+          <select id="scraperSelect">
+            {% for opt in scraper_options %}
+              <option value="{{ opt.key }}">{{ opt.label }}</option>
+            {% endfor %}
+          </select>
+          <div class="sheet-link" id="scraperSheetLink"></div>
+          <div class="last-run" id="scraperLastRun"></div>
+        </div>
+        <div class="field">
+          <label for="scraperBeds">Bedrooms</label>
+          <input type="text" id="scraperBeds" placeholder="e.g. 1,2,3" />
+          <div class="hint">Comma-separated numbers (e.g. 1 or 1,2,3)</div>
+        </div>
+      {% else %}
+        <div class="empty-state">
+          <div class="big">🕷️</div>
+          No scraper scripts added yet.<br/>
+          Drop a script into the <code>scraper/</code> folder and register it in <code>app.py</code> to see it here.
+        </div>
+      {% endif %}
+    </div>
+
+    <!-- ============== SHARED RUN / STOP / LOG UI ============== -->
+    <div id="runningBanner" style="display:none; background:#fff3cd; border:1px solid #ffc107; border-radius:8px; padding:10px 14px; margin-bottom:16px; font-size:13px; color:#856404;">
+      ⏳ Job is running — showing live logs below.
+    </div>
+
+    <div class="btn-row">
+      <button id="runBtn" onclick="startRun()">▶ Run Checker</button>
+      <button id="stopBtn" class="stop-btn" onclick="stopRun()" style="display:none;">⏹ Stop</button>
+    </div>
+
+    <div class="status-bar" id="statusBar">⏳ Running...</div>
+
+    <div class="log-box" id="logBox"></div>
+  </div>
+</div>
+
+<script>
+  const SHEET_URLS = {{ sheet_urls | tojson }};
+  const SCRAPER_URLS = {{ scraper_urls | tojson }};
+  const SCRAPER_OPTIONS_COUNT = {{ scraper_options|length }};
+  let LAST_RUN = {};
+
+  // ---------- Mode switching ----------
+  const modeSelect    = () => document.getElementById("modeSelect");
+  const statusPanel   = () => document.getElementById("statusPanel");
+  const scraperPanel  = () => document.getElementById("scraperPanel");
+  const pageTitle      = () => document.getElementById("pageTitle");
+  const pageSubtitle   = () => document.getElementById("pageSubtitle");
+
+  function applyMode() {
+    const mode = modeSelect().value;
+    if (mode === "scraper") {
+      statusPanel().style.display  = "none";
+      scraperPanel().style.display = "block";
+      pageTitle().textContent = "🕷️ Scraper";
+      pageSubtitle().textContent = "Select a scraper and click Run";
+      btn().textContent = "▶ Run Scraper";
+      btn().disabled = SCRAPER_OPTIONS_COUNT === 0;
+      updateScraperSheetLink();
+    } else {
+      statusPanel().style.display  = "block";
+      scraperPanel().style.display = "none";
+      pageTitle().textContent = "🏡 Property Status Checker";
+      pageSubtitle().textContent = "Select sheet type and bedrooms, then click Run";
+      btn().textContent = "▶ Run Checker";
+      btn().disabled = false;
+    }
+  }
+
+  modeSelect().addEventListener("change", applyMode);
+
+  function updateSheetLink() {
+    const type = document.querySelector('input[name="type"]:checked').value;
+    const url  = SHEET_URLS[type];
+    const box  = document.getElementById("sheetLink");
+    box.innerHTML = url
+      ? `📄 <a href="${url}" target="_blank" rel="noopener">Open ${type.toUpperCase()} Google Sheet ↗</a>`
+      : "";
+    const info = LAST_RUN[type];
+    let txt = "Never";
+    if (info) {
+      txt = (typeof info === "string")
+        ? info                                    // old format (time only)
+        : info.time + (info.beds ? ` — bed ${info.beds}` : "");
+    }
+    document.getElementById("lastRun").textContent =
+      `🕒 Last run (${type.toUpperCase()}): ` + txt;
+  }
+
+  function updateScraperSheetLink() {
+    const sel = document.getElementById("scraperSelect");
+    if (!sel) return;
+    const key = sel.value;
+    const url = SCRAPER_URLS[key];
+    const box = document.getElementById("scraperSheetLink");
+    if (box) {
+      box.innerHTML = url
+        ? `📄 <a href="${url}" target="_blank" rel="noopener">Open Google Sheet ↗</a>`
+        : "";
+    }
+    const info = LAST_RUN[key];
+    let txt = "Never";
+    if (info) {
+      txt = (typeof info === "string")
+        ? info
+        : info.time + (info.beds ? ` — bed ${info.beds}` : "");
+    }
+    const lr = document.getElementById("scraperLastRun");
+    if (lr) lr.textContent = `🕒 Last run: ` + txt;
+  }
+
+  document.getElementById("scraperSelect")?.addEventListener("change", updateScraperSheetLink);
+
+  function refreshLastRun() {
+    fetch("/last_run")
+      .then(r => r.json())
+      .then(data => { LAST_RUN = data; updateSheetLink(); updateScraperSheetLink(); })
+      .catch(() => {});
+  }
+
+  document.querySelectorAll('input[name="type"]').forEach(r =>
+    r.addEventListener("change", updateSheetLink)
+  );
+
+  const btn       = () => document.getElementById("runBtn");
+  const stopBtn   = () => document.getElementById("stopBtn");
+
+  function showStopBtn() {
+    stopBtn().style.display = "block";
+    stopBtn().disabled = false;
+    stopBtn().textContent = "⏹ Stop";
+  }
+
+  function hideStopBtn() {
+    stopBtn().style.display = "none";
+  }
+
+  function stopRun() {
+    stopBtn().disabled = true;
+    stopBtn().textContent = "⏳ Stopping...";
+    fetch("/stop");
+  }
+  const logBox    = () => document.getElementById("logBox");
+  const statusBar = () => document.getElementById("statusBar");
+  const banner    = () => document.getElementById("runningBanner");
+
+  function appendLog(msg) {
+    if (msg === "__PING__") return;
+    const p = document.createElement("p");
+    p.textContent = msg;
+    if (msg.startsWith("✅"))      p.className = "success";
+    else if (msg.startsWith("❌")) p.className = "error";
+    else if (msg.startsWith("⚠️")) p.className = "warn";
+    else if (msg.startsWith("🎉")) p.className = "done";
+    logBox().appendChild(p);
+    logBox().scrollTop = logBox().scrollHeight;
+  }
+
+  function connectLogs(onDone) {
+    const evtSource = new EventSource("/logs");
+    evtSource.onmessage = function(e) {
+      const { msg } = JSON.parse(e.data);
+      if (msg === "__DONE__") {
+        evtSource.close();
+        onDone();
+        return;
+      }
+      appendLog(msg);
+    };
+    evtSource.onerror = function() {
+      evtSource.close();
+      statusBar().textContent = "❌ Connection lost.";
+    };
+    return evtSource;
+  }
+
+  // On page load — if already running, show logs live
+  window.addEventListener("DOMContentLoaded", function() {
+    applyMode();
+    updateSheetLink();
+    refreshLastRun();
+    fetch("/status")
+      .then(r => r.json())
+      .then(data => {
+        if (data.running) {
+          banner().style.display = "block";
+          logBox().style.display = "block";
+          statusBar().style.display = "block";
+          statusBar().textContent = "⏳ Running...";
+          btn().disabled = true;
+          btn().textContent = "⏳ Running...";
+          showStopBtn();
+          connectLogs(function() {
+            banner().style.display = "none";
+            btn().disabled = false;
+            btn().textContent = modeSelect().value === "scraper" ? "▶ Run Scraper" : "▶ Run Checker";
+            hideStopBtn();
+            statusBar().textContent = "✅ Finished!";
+          });
+        }
+      });
+  });
+
+  function startRun() {
+    const mode = modeSelect().value;
+    let url;
+
+    if (mode === "scraper") {
+      const sel = document.getElementById("scraperSelect");
+      const key = sel ? sel.value : "";
+      if (!key) {
+        alert("No scraper available. Add one to the scraper/ folder first.");
+        return;
+      }
+      const bedsInput = document.getElementById("scraperBeds");
+      const scraperBeds = bedsInput ? bedsInput.value.trim() : "";
+      if (!scraperBeds) {
+        alert("Please enter at least one bedroom number.");
+        return;
+      }
+      url = `/run-scraper?key=${encodeURIComponent(key)}&beds=${encodeURIComponent(scraperBeds)}`;
+    } else {
+      const sheetType = document.querySelector('input[name="type"]:checked').value;
+      const beds = document.getElementById("beds").value.trim();
+      if (!beds) {
+        alert("Please enter at least one bedroom number.");
+        return;
+      }
+      url = `/run?type=${sheetType}&beds=${encodeURIComponent(beds)}`;
+    }
+
+    btn().disabled = true;
+    btn().textContent = "⏳ Running...";
+    showStopBtn();
+    logBox().innerHTML = "";
+    logBox().style.display = "block";
+    statusBar().style.display = "block";
+    statusBar().textContent = "⏳ Running...";
+
+    fetch(url)
+      .then(r => {
+        if (!r.ok) {
+          alert("Failed to start. Already running?");
+          btn().disabled = false;
+          btn().textContent = mode === "scraper" ? "▶ Run Scraper" : "▶ Run Checker";
+          hideStopBtn();
+          return;
+        }
+        if (mode !== "scraper") refreshLastRun();
+        connectLogs(function() {
+          btn().disabled = false;
+          btn().textContent = mode === "scraper" ? "▶ Run Scraper" : "▶ Run Checker";
+          hideStopBtn();
+          statusBar().textContent = "✅ Finished!";
+        });
+      });
+  }
+</script>
+
+</body>
+</html>
