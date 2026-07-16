@@ -7,11 +7,9 @@
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
 
-    html { color-scheme: light; }
-
     body {
       font-family: 'Segoe UI', sans-serif;
-      background: #f7f8fa;
+      background: #f0f2f5;
       min-height: 100vh;
       display: flex;
       align-items: center;
@@ -55,20 +53,14 @@
       border-radius: 8px;
       font-size: 14px;
       font-weight: 600;
-      color: #333;
+      color: #444;
       outline: none;
-      background-color: #ffffff;
-      color-scheme: light;
+      background: #fff;
       cursor: pointer;
       transition: border-color 0.2s;
     }
 
     select:focus { border-color: #c82525; }
-
-    select option {
-      background-color: #ffffff;
-      color: #333;
-    }
 
     .toggle-group {
       display: flex;
@@ -128,14 +120,13 @@
 
     .btn-row { display: flex; gap: 10px; }
 
-    .stop-btn { background: #6c757d; }
-    .stop-btn:hover:not(:disabled) { background: #565e64; }
+    .stop-btn { background: #444; }
+    .stop-btn:hover:not(:disabled) { background: #222; }
 
     .log-box {
       display: none;
       margin-top: 24px;
-      background: #f6f8fa;
-      border: 1px solid #e1e4e8;
+      background: #1a1a1a;
       border-radius: 8px;
       padding: 16px;
       max-height: 320px;
@@ -145,16 +136,16 @@
     }
 
     .log-box p {
-      color: #333;
+      color: #ccc;
       line-height: 1.7;
       white-space: pre-wrap;
       word-break: break-all;
     }
 
-    .log-box p.success { color: #2e7d32; }
-    .log-box p.error   { color: #c62828; }
-    .log-box p.warn    { color: #b35c00; }
-    .log-box p.done    { color: #1565c0; font-weight: bold; }
+    .log-box p.success { color: #4caf50; }
+    .log-box p.error   { color: #f44336; }
+    .log-box p.warn    { color: #ff9800; }
+    .log-box p.done    { color: #2196f3; font-weight: bold; }
 
     .sheet-link {
       margin-top: 10px;
